@@ -31,6 +31,13 @@ echo "context=$CONTEXT repo=$REPO base_sha=$BASE_SHA"
 echo "sentinel_40=$SENTINEL_40"
 echo "sentinel_64=$SENTINEL_64"
 
+# Pre-flight: ensure no sentinel refs exist from a prior run (idempotency).
+for s in "$SENTINEL_40" "$SENTINEL_64"; do
+  if GH_TOKEN="$GH_TOKEN" gh api -X DELETE "repos/$REPO/git/refs/heads/$s" >/dev/null 2>&1; then
+    echo "preflight-cleanup: deleted refs/heads/$s"
+  fi
+done
+
 RESULTS_JSON="${RESULTS_JSON:-results/results-$CONTEXT.json}"
 mkdir -p "$(dirname "$RESULTS_JSON")"
 echo "[]" > "$RESULTS_JSON"
@@ -94,3 +101,28 @@ attempt_git_push() {
 
 attempt_git_push "$SENTINEL_40" "40-char"
 attempt_git_push "$SENTINEL_64" "64-char"
+
+attempt_graphql() {
+  local sentinel="$1" shape="$2"
+  local repo_id
+  repo_id="$(GH_TOKEN="$GH_TOKEN" gh api graphql \
+    -f query='query($owner:String!,$name:String!){repository(owner:$owner,name:$name){id}}' \
+    -f owner="ornevo" -f name="sha-branch-probe" --jq '.data.repository.id')"
+  local response
+  response="$(GH_TOKEN="$GH_TOKEN" gh api graphql \
+    -f query='mutation($repoId:ID!,$name:String!,$oid:GitObjectID!){createRef(input:{repositoryId:$repoId,name:$name,oid:$oid}){ref{name}}}' \
+    -f repoId="$repo_id" \
+    -f name="refs/heads/$sentinel" \
+    -f oid="$BASE_SHA" \
+    2>&1)" || true
+  local one_line
+  one_line="$(echo "$response" | tr '\n' ' ' | head -c 300)"
+  if echo "$response" | jq -e '.data.createRef.ref.name' >/dev/null 2>&1; then
+    record_attempt "graphql" "$shape" "accepted" "$one_line"
+  else
+    record_attempt "graphql" "$shape" "rejected" "$one_line"
+  fi
+}
+
+attempt_graphql "$SENTINEL_40" "40-char"
+attempt_graphql "$SENTINEL_64" "64-char"
