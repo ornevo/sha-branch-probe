@@ -10,7 +10,7 @@ The probe covers two SHA shapes and three creation paths, each attempted from tw
 
 - **Shapes:** 40-char lowercase hex (SHA-1) and 64-char lowercase hex (SHA-256).
 - **Creation paths:** `git push`, REST API (`POST /repos/{o}/{r}/git/refs`), and GraphQL `createRef` mutation.
-- **Auth contexts:** the workflow's `GITHUB_TOKEN` (Actions context) and the user's PAT (laptop context, included as a control).
+- **Auth contexts:** the workflow's `GITHUB_TOKEN` (Actions context) and the user's PAT with `repo` scope (laptop context, included as a control).
 
 Total: 12 creation attempts. If any succeed, a follow-up probe inspects ref-confusion behavior in `actions/checkout`.
 
@@ -79,7 +79,7 @@ After all attempts:
 Only runs if at least one creation succeeded. Steps:
 
 1. `git ls-remote origin refs/heads/<sentinel>` — confirm the ref appears in the remote ref list.
-2. In a fresh job, run `actions/checkout@v4` with `ref: <sentinel>`. Capture which object `HEAD` resolves to after the checkout: the sentinel-string-as-commit (would mean GitHub silently resolved a non-existent commit, very unlikely), the initial commit (would mean the branch ref won the tiebreak — the dangerous case), or a failure (the safer outcome).
+2. In a separate workflow job (fresh runner, no state shared with the creation jobs), run `actions/checkout@v4` with `ref: <sentinel>`. Capture which object `HEAD` resolves to after the checkout: the sentinel-string-as-commit (would mean GitHub silently resolved a non-existent commit, very unlikely), the initial commit (would mean the branch ref won the tiebreak — the dangerous case), or a failure (the safer outcome).
 3. Append the resolution result to the report.
 
 This stage answers the operational question the user actually cares about: *if* a SHA-named branch exists, does `checkout` follow it?
