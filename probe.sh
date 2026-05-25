@@ -31,4 +31,40 @@ echo "context=$CONTEXT repo=$REPO base_sha=$BASE_SHA"
 echo "sentinel_40=$SENTINEL_40"
 echo "sentinel_64=$SENTINEL_64"
 
-# Attempts get added in later tasks.
+RESULTS_JSON="${RESULTS_JSON:-results/results-$CONTEXT.json}"
+mkdir -p "$(dirname "$RESULTS_JSON")"
+echo "[]" > "$RESULTS_JSON"
+
+record_attempt() {
+  local path="$1" shape="$2" outcome="$3" detail="$4"
+  local entry
+  entry="$(jq -n \
+    --arg ctx "$CONTEXT" \
+    --arg path "$path" \
+    --arg shape "$shape" \
+    --arg outcome "$outcome" \
+    --arg detail "$detail" \
+    '{context:$ctx, path:$path, shape:$shape, outcome:$outcome, detail:$detail}')"
+  jq ". += [$entry]" "$RESULTS_JSON" > "$RESULTS_JSON.tmp" && mv "$RESULTS_JSON.tmp" "$RESULTS_JSON"
+  echo "[$CONTEXT/$path/$shape] $outcome :: $detail"
+}
+
+attempt_rest() {
+  local sentinel="$1" shape="$2"
+  local http_status body
+  body="$(GH_TOKEN="$GH_TOKEN" gh api -X POST "repos/$REPO/git/refs" \
+    -f "ref=refs/heads/$sentinel" \
+    -f "sha=$BASE_SHA" \
+    --include 2>&1)" || true
+  http_status="$(echo "$body" | awk 'NR==1 {print $2}')"
+  local first_msg
+  first_msg="$(echo "$body" | tail -n +2 | tr -d '\n' | sed 's/^.*"message":"\([^"]*\)".*$/\1/' | head -c 200)"
+  if [[ "$http_status" =~ ^2[0-9][0-9]$ ]]; then
+    record_attempt "rest" "$shape" "accepted" "HTTP $http_status :: $first_msg"
+  else
+    record_attempt "rest" "$shape" "rejected" "HTTP $http_status :: $first_msg"
+  fi
+}
+
+attempt_rest "$SENTINEL_40" "40-char"
+attempt_rest "$SENTINEL_64" "64-char"
