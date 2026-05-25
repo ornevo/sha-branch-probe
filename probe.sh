@@ -68,3 +68,29 @@ attempt_rest() {
 
 attempt_rest "$SENTINEL_40" "40-char"
 attempt_rest "$SENTINEL_64" "64-char"
+
+attempt_git_push() {
+  local sentinel="$1" shape="$2"
+  local tmpdir
+  tmpdir="$(mktemp -d)"
+  local auth_url="https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+  local clone_out push_out rc
+  clone_out="$(git clone --quiet "$auth_url" "$tmpdir/repo" 2>&1)" && rc=0 || rc=$?
+  if [[ "$rc" != "0" ]]; then
+    record_attempt "git-push" "$shape" "rejected" "clone failed exit=$rc :: $(echo "$clone_out" | tr '\n' ' ' | head -c 200)"
+    rm -rf "$tmpdir"
+    return
+  fi
+  push_out="$(git -C "$tmpdir/repo" push "$auth_url" "HEAD:refs/heads/$sentinel" 2>&1)" && rc=0 || rc=$?
+  local one_line
+  one_line="$(echo "$push_out" | tr '\n' ' ' | head -c 300)"
+  if [[ "$rc" == "0" ]]; then
+    record_attempt "git-push" "$shape" "accepted" "exit=0 :: $one_line"
+  else
+    record_attempt "git-push" "$shape" "rejected" "exit=$rc :: $one_line"
+  fi
+  rm -rf "$tmpdir"
+}
+
+attempt_git_push "$SENTINEL_40" "40-char"
+attempt_git_push "$SENTINEL_64" "64-char"
