@@ -1,0 +1,4 @@
+results/*
+!results/.gitkeep
+.env
+*.local
