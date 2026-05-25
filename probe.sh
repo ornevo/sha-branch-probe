@@ -126,3 +126,29 @@ attempt_graphql() {
 
 attempt_graphql "$SENTINEL_40" "40-char"
 attempt_graphql "$SENTINEL_64" "64-char"
+
+# Independent verification: regardless of what each call reported,
+# does the ref actually exist on the server right now?
+for shape_pair in "40-char:$SENTINEL_40" "64-char:$SENTINEL_64"; do
+  shape="${shape_pair%%:*}"
+  sentinel="${shape_pair##*:}"
+  # Use /branches/{name} for an exact-match lookup. /git/refs/heads/{name} is a prefix match.
+  if GH_TOKEN="$GH_TOKEN" gh api "repos/$REPO/branches/$sentinel" >/dev/null 2>&1; then
+    record_attempt "independent-check" "$shape" "ref-exists" "branch $sentinel is present on server"
+  else
+    record_attempt "independent-check" "$shape" "ref-absent" "no branch $sentinel on server"
+  fi
+done
+
+# Markdown summary
+SUMMARY_MD="${SUMMARY_MD:-results/summary-$CONTEXT.md}"
+{
+  echo "# Probe results ($CONTEXT)"
+  echo
+  echo "| Path | Shape | Outcome | Detail |"
+  echo "|---|---|---|---|"
+  jq -r '.[] | "| \(.path) | \(.shape) | \(.outcome) | \(.detail | gsub("\\|"; "\\\\|")) |"' "$RESULTS_JSON"
+} > "$SUMMARY_MD"
+
+echo "--- summary written to $SUMMARY_MD ---"
+cat "$SUMMARY_MD"
